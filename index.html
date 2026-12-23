@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Ether Lyrics</title>
+<meta name="claude:search" content="A synced lyrics viewer for iPhone. Load your own .lrc files and follow along while music plays in another app, with tap-to-jump lines and timing adjustment.">
+<style>
+:root{color-scheme:light;--fondo:#dcebd3;--texto:#15301f;--suave:#15301f66;--panel:#f3f8ee;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--fondo:#0f2a1d;--texto:#e4f5d6;--suave:#e4f5d655;--panel:#193a29}}
+:root[data-theme="dark"]{color-scheme:dark;--fondo:#0f2a1d;--texto:#e4f5d6;--suave:#e4f5d655;--panel:#193a29}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--fondo);color:var(--texto);font:17px/1.5 Georgia,serif}
+main{max-width:34rem;margin:auto;padding:16px 16px 180px}
+h1{font-weight:400;font-style:italic;font-size:2rem;margin:8px 0 16px}
+button,select,.boton,textarea{font:16px system-ui,sans-serif;color:var(--texto);background:var(--panel);border:0;border-radius:10px;padding:11px 14px}
+select,textarea{width:100%;box-sizing:border-box}
+.fila{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap;align-items:center}
+.linea{font-size:1.5rem;margin:18px 0;color:var(--suave);cursor:pointer}
+.linea{visibility:hidden}
+.activa{color:var(--texto);visibility:visible}
+footer{position:fixed;left:0;right:0;bottom:0;background:var(--panel);padding:10px 16px calc(10px + env(safe-area-inset-bottom,0px))}
+footer .fila{justify-content:center;margin:0}
+footer button{background:var(--fondo)}
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>Ether Lyrics</h1>
+<select id="lista" aria-label="Song"></select>
+<div class="fila">
+<label class="boton">Add .lrc files<input id="archivos" type="file" multiple></label>
+<button id="pegar">Paste lyrics</button>
+<button id="borrar">Remove song</button>
+</div>
+<div id="editor" hidden>
+<input id="titulo" placeholder="Song title" aria-label="Song title" style="font-size:16px;width:100%;box-sizing:border-box;padding:10px">
+<textarea id="contenido" rows="8" placeholder="[00:12.50] line of lyrics" aria-label="LRC text"></textarea>
+<button id="guardar">Save song</button>
+<button id="marcar">Time by tapping</button>
+</div>
+<div id="sincronizador" hidden>
+<p id="siguiente" style="font-size:1.5rem"></p>
+<button id="toque" style="width:100%;padding:28px"></button>
+</div>
+<p id="aviso">Add an .lrc file for each song. Then start the song in Apple Music, come back here and tap Start at the same moment. Only the current line is shown. If it drifts, use −0.5 s or +0.5 s.</p>
+<div id="letra"></div>
+</main>
+<footer>
+<div class="fila">
+<button id="atras">−0.5 s</button>
+<button id="jugar">Start</button>
+<button id="reinicio">Restart</button>
+<button id="adelante">+0.5 s</button>
+<span id="reloj">0:00</span>
+</div>
+</footer>
+<script>
+const elemento=id=>document.getElementById(id)
+let canciones=[]
+try{canciones=JSON.parse(localStorage.getItem('canciones'))||[]}catch(e){}
+let lineas=[],base=0,inicio=null,actual=null
+const tiempo=()=>base+(inicio===null?0:(performance.now()-inicio)/1000)
+const almacenar=()=>{try{localStorage.setItem('canciones',JSON.stringify(canciones))}catch(e){elemento('aviso').textContent='Couldn’t save on this device. Songs will be lost when you close the page.'}}
+function analizar(texto){
+const desfase=Number((texto.match(/\[offset:\s*([+-]?\d+)/i)||[0,0])[1])/1000
+const salida=[]
+for(const renglon of texto.split(/\r?\n/)){
+const marcas=[...renglon.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)]
+const frase=renglon.replace(/\[[^\]]*\]/g,'').trim()
+for(const marca of marcas)salida.push({t:Math.max(0,marca[1]*60+Number(marca[2])-desfase),frase:frase||'♪'})
+}
+return salida.sort((a,b)=>a.t-b.t)
+}
+function saltar(segundos){
+base=Math.max(0,segundos)
+if(inicio!==null)inicio=performance.now()
+actual=null
+}
+function detener(){base=tiempo();inicio=null;elemento('jugar').textContent='Start'}
+function cargar(){
+detener()
+saltar(0)
+const cancion=canciones[elemento('lista').value]
+lineas=cancion?analizar(cancion.texto):[]
+elemento('letra').replaceChildren(...lineas.map(linea=>{
+const parrafo=document.createElement('p')
+parrafo.className='linea'
+parrafo.textContent=linea.frase
+parrafo.onclick=()=>saltar(linea.t)
+return parrafo
+}))
+}
+function mostrar(indice){
+elemento('lista').replaceChildren(...canciones.map((cancion,i)=>new Option(cancion.titulo,i)))
+if(!canciones.length)elemento('lista').add(new Option('No songs yet',''))
+elemento('lista').value=canciones.length?indice:''
+cargar()
+}
+function agregar(titulo,texto){
+if(!analizar(texto).length){elemento('aviso').textContent=titulo+' has no timestamps like [00:12.50]. Use a synced .lrc file.';return false}
+canciones.push({titulo,texto})
+almacenar()
+return true
+}
+elemento('archivos').onchange=async evento=>{
+for(const archivo of evento.target.files)agregar(archivo.name.replace(/\.(lrc|txt)$/i,''),await archivo.text())
+evento.target.value=''
+mostrar(canciones.length-1)
+}
+elemento('pegar').onclick=()=>elemento('editor').hidden=!elemento('editor').hidden
+elemento('guardar').onclick=()=>{
+if(!agregar(elemento('titulo').value||'Untitled',elemento('contenido').value))return
+elemento('titulo').value=elemento('contenido').value=''
+elemento('editor').hidden=true
+mostrar(canciones.length-1)
+}
+let confirmando=false
+elemento('borrar').onclick=()=>{
+if(!canciones.length)return
+if(!confirmando){
+confirmando=true
+elemento('borrar').textContent='Tap again to remove'
+setTimeout(()=>{confirmando=false;elemento('borrar').textContent='Remove song'},3000)
+return
+}
+canciones.splice(elemento('lista').value,1)
+almacenar()
+confirmando=false
+elemento('borrar').textContent='Remove song'
+mostrar(0)
+}
+elemento('lista').onchange=cargar
+elemento('jugar').onclick=()=>{
+if(inicio!==null)return detener()
+inicio=performance.now()
+elemento('jugar').textContent='Pause'
+navigator.wakeLock?.request('screen').catch(()=>{})
+}
+elemento('reinicio').onclick=()=>saltar(0)
+elemento('atras').onclick=()=>saltar(tiempo()-.5)
+elemento('adelante').onclick=()=>saltar(tiempo()+.5)
+setInterval(()=>{
+const ahora=tiempo()
+elemento('reloj').textContent=Math.floor(ahora/60)+':'+String(Math.floor(ahora%60)).padStart(2,'0')
+const ultima=lineas.findLast(linea=>linea.t<=ahora)
+const marca=ultima?ultima.t:-1
+if(marca===actual)return
+actual=marca
+let primera=null
+;[...elemento('letra').children].forEach((parrafo,i)=>{
+const activa=lineas[i].t===marca
+parrafo.classList.toggle('activa',activa)
+if(activa&&!primera)primera=parrafo
+})
+primera?.scrollIntoView({block:'center',behavior:'smooth'})
+},100)
+let pendientes=[],marcadas=[],comienzo=null
+elemento('marcar').onclick=()=>{
+pendientes=elemento('contenido').value.split(/\r?\n/).map(renglon=>renglon.trim()).filter(Boolean)
+if(!pendientes.length){elemento('aviso').textContent='Paste the lyrics first, one line per row.';return}
+marcadas=[]
+comienzo=null
+elemento('editor').hidden=true
+elemento('sincronizador').hidden=false
+elemento('siguiente').textContent='Play the song in Apple Music and tap the button at the same moment.'
+elemento('toque').textContent='Song started'
+}
+elemento('toque').onclick=()=>{
+if(comienzo===null){
+comienzo=performance.now()
+elemento('siguiente').textContent=pendientes[0]
+elemento('toque').textContent='Tap when this line begins'
+return
+}
+const segundos=(performance.now()-comienzo)/1000
+const minutos=Math.floor(segundos/60)
+marcadas.push('['+String(minutos).padStart(2,'0')+':'+(segundos%60).toFixed(2).padStart(5,'0')+']'+pendientes.shift())
+if(pendientes.length){elemento('siguiente').textContent=pendientes[0];return}
+agregar(elemento('titulo').value||'Untitled',marcadas.join('\n'))
+elemento('titulo').value=elemento('contenido').value=''
+elemento('sincronizador').hidden=true
+mostrar(canciones.length-1)
+}
+mostrar(0)
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js")
+</script>
+</body>
+</html>
