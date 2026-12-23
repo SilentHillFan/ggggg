@@ -24,6 +24,13 @@ footer{position:fixed;left:0;right:0;bottom:0;background:var(--panel);padding:10
 footer .fila{justify-content:center;margin:0}
 footer button{background:var(--fondo)}
 input[type=file]{display:none}
+body{background:var(--fondo);min-height:100vh}
+button,select,.boton,textarea,#titulo,footer{background:color-mix(in srgb,var(--panel) 90%,transparent);color:var(--texto);border:1px solid #ffffff66;box-shadow:inset 0 1px 1px #ffffffaa,0 6px 20px #0000001f;backdrop-filter:blur(18px) saturate(180%);-webkit-backdrop-filter:blur(18px) saturate(180%)}
+button,.boton,select{border-radius:999px}
+textarea,#titulo{border-radius:18px}
+footer{left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));border-radius:30px;padding:10px 16px}
+footer button{background:var(--fondo)}
+button:active,.boton:active{transform:scale(.95)}
 </style>
 </head>
 <body>
@@ -45,10 +52,12 @@ input[type=file]{display:none}
 <p id="siguiente" style="font-size:1.5rem"></p>
 <button id="toque" style="width:100%;padding:28px"></button>
 </div>
-<p id="aviso">Add an .lrc file for each song. Then start the song in Apple Music, come back here and tap Start at the same moment. Only the current line is shown. If it drifts, use −0.5 s or +0.5 s.</p>
+<p id="aviso"></p>
+<p id="instrucciones">Add an .lrc file for each song. Then start the song in Apple Music, tap Start here and press play when the countdown ends. Only the current line is shown. If it drifts, use −0.5 s or +0.5 s.</p>
 <div id="letra"></div>
 </main>
 <footer>
+<input id="barra" type="range" min="0" step="0.1" value="0" aria-label="Playback position" style="width:100%">
 <div class="fila">
 <button id="atras">−0.5 s</button>
 <button id="jugar">Start</button>
@@ -79,11 +88,13 @@ base=Math.max(0,segundos)
 if(inicio!==null)inicio=performance.now()
 actual=null
 }
-function detener(){base=tiempo();inicio=null;elemento('jugar').textContent='Start'}
+let cuenta=null
+function detener(){clearInterval(cuenta);cuenta=null;base=tiempo();inicio=null;elemento('jugar').textContent='Start'}
 function cargar(){
 detener()
 saltar(0)
 const cancion=canciones[elemento('lista').value]
+elemento('instrucciones').hidden=!!cancion
 lineas=cancion?analizar(cancion.texto):[]
 elemento('letra').replaceChildren(...lineas.map(linea=>{
 const parrafo=document.createElement('p')
@@ -134,16 +145,26 @@ mostrar(0)
 }
 elemento('lista').onchange=cargar
 elemento('jugar').onclick=()=>{
-if(inicio!==null)return detener()
+if(inicio!==null||cuenta!==null)return detener()
+let faltan=3
+elemento('jugar').textContent=faltan
+cuenta=setInterval(()=>{
+if(--faltan){elemento('jugar').textContent=faltan;return}
+clearInterval(cuenta)
+cuenta=null
 inicio=performance.now()
 elemento('jugar').textContent='Pause'
+},1000)
 navigator.wakeLock?.request('screen').catch(()=>{})
 }
+elemento('barra').oninput=evento=>saltar(Number(evento.target.value))
 elemento('reinicio').onclick=()=>saltar(0)
 elemento('atras').onclick=()=>saltar(tiempo()-.5)
 elemento('adelante').onclick=()=>saltar(tiempo()+.5)
 setInterval(()=>{
 const ahora=tiempo()
+elemento('barra').max=lineas.length?lineas[lineas.length-1].t+10:0
+elemento('barra').value=ahora
 elemento('reloj').textContent=Math.floor(ahora/60)+':'+String(Math.floor(ahora%60)).padStart(2,'0')
 const ultima=lineas.findLast(linea=>linea.t<=ahora)
 const marca=ultima?ultima.t:-1
